@@ -148,6 +148,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - **Task dependencies**: Sequential vs parallel execution rules
    - **Task details**: ID, description, file paths, parallel markers [P]
    - **Execution flow**: Order and dependency requirements
+   - **Prerequisite readiness**: Before executing dependent tasks, inspect referenced cross-feature contracts/code and reuse already-working foundations; identify unavailable prerequisites without substituting stubs or expanding scope.
 
 6. Execute implementation following the task plan:
    - **Phase-by-phase execution**: Complete each phase before moving to the next
@@ -176,6 +177,10 @@ You **MUST** consider the user input before proceeding (if not empty).
    - Check that implemented features match the original specification
    - Validate that tests pass and coverage meets requirements
    - Confirm the implementation follows the technical plan
+   - Check the requirement coverage table against actual code and verification results. Reuse existing behavior only after inspecting and verifying it; do not recreate working setup or migrations merely because a task assumes a new project.
+   - Verify cross-feature prerequisites before dependent work. If a prerequisite is missing, report the affected task and owning feature; do not implement unrelated features or substitute a stub to claim completion.
+   - Run constitution-required reliability, security, and tenant-isolation checks even when no TDD workflow was requested. HookRelay reliability evidence requires real PostgreSQL/Redis and applicable failure-injection or concurrency scenarios; build/lint and mocks alone are insufficient.
+   - Record commands, results, and any unavailable services or unexecuted checks in the completion report. Keep verification tasks unchecked when required evidence is missing; a checked implementation task does not prove its runtime guarantee. Never invent benchmark numbers or report the feature complete with unmet mandatory checks.
 
 Note: This command assumes a complete task breakdown exists in tasks.md. If tasks are incomplete or missing, suggest running `/speckit-tasks` first to regenerate the task list.
 

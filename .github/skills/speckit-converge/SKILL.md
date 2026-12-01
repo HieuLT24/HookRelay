@@ -168,6 +168,10 @@ For each item in the intent inventory, inspect the current code in scope and pro
 Each `Finding` records: a stable id, the `source-ref` it traces to, the `gap-type`, a
 severity, and a short human-readable description with the evidence (the file/area observed).
 
+Use the requirement coverage table, when present, to assess implementation and verification separately. A checked task, module stub, schema constraint, or documentation claim does not prove the behavior. Check that required tests exercise the applicable failure/concurrency/security paths, use real services where mandated, and have available execution evidence. Distinguish absent tests from tests whose execution has not been verified; append a verification task when required evidence is unavailable rather than claiming convergence. Do not run destructive failure scenarios as an incidental audit.
+
+Check declared cross-feature prerequisites against their referenced contracts and code. Surface missing prerequisites as findings traced to the active feature's spec/plan/tasks; preserve this skill's sole-source-of-intent and append-only boundaries. Do not invent requirements for unrelated features. Missing constitution-required evidence is a constitution violation and follows the CRITICAL-first rule below.
+
 **Edge cases:**
 
 - **Little or no code yet**: treat the entire specified scope as `missing` remaining work

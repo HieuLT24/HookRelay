@@ -104,6 +104,8 @@ Execution steps:
    - Negative scenarios
    - Rate limiting / throttling
    - Conflict resolution (e.g., concurrent edits)
+   - For HookRelay features, check applicable outcomes for duplicate ingestion/jobs, unavailable Redis, worker crashes or expired claims, endpoint changes with pending deliveries, and concurrent replay. Check stable webhook identity, attempt history, retry limits (total attempts versus retries), Retry-After bounds, and send-time DNS/IP safety where relevant.
+   - Read the applicable project brief sections and related feature contracts before asking. Record already-decided behavior directly; ask only about unresolved product outcomes within the existing question budget. Implementation choices such as claim fencing or DNS pinning belong in the plan unless they change required behavior. Report unresolved high-impact decisions as deferred; reaching the question limit does not make them resolved.
 
    Constraints & Tradeoffs:
    - Technical constraints (language, storage, hosting)

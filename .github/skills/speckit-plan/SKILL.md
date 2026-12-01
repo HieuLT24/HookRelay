@@ -156,6 +156,22 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
 
 ## Key rules
 
+### HookRelay Implementation Boundaries
+
+Before designing changes, inspect the active feature's existing code, schema/migrations, configuration, tests, and related feature contracts. In `plan.md`, identify reusable behavior with file references, remaining gaps, and cross-feature prerequisites with their owning feature paths and availability. Do not plan to recreate working foundations or infer that a stub or schema proves a runtime guarantee.
+
+Trace design decisions and validation scenarios to the spec and applicable constitution principles. If the [project brief](../../../docs/HookRelay_Project_Description.md) contains an applicable MUST missing from the spec, report the spec gap rather than silently broadening the plan. Keep source priorities and explicitly deferred work visible.
+
+For delivery-related scope, resolve the applicable design decisions in existing plan/data-model/contracts artifacts:
+
+- Transaction/commit boundary, duplicate ingestion, queue enqueue failure, lost or duplicate jobs, and database-driven recovery.
+- Atomic claim eligibility, lock duration versus request timeout, stale-claim result rejection, and the limit of preventing overlap after lease expiry; retain explicit at-least-once semantics.
+- Retry budget (total attempts versus retries), jitter, bounded Retry-After, and terminal states.
+- Pending/in-flight behavior when endpoints are paused, disabled, deleted, or edited; replay eligibility, concurrency, webhook identity, and retained attempt numbering/history.
+- Send-time DNS validation and use of the validated destination for the actual connection, redirect policy, timeouts, and response-size limits.
+
+Document decisions only for the active scope; identify unresolved product outcomes for clarification. In `quickstart.md`, specify commands, real-service prerequisites, injected failures or concurrent actions, observable state assertions, and expected outcomes for required tests. Build success or mock-only tests cannot substitute for reliability evidence required by the constitution.
+
 - Use absolute paths for filesystem operations; use project-relative paths for references in documentation
 - ERROR on gate failures or unresolved clarifications
 

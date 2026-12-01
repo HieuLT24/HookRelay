@@ -279,6 +279,14 @@ Report completion to the user with:
 
 ## Quick Guidelines
 
+### HookRelay Feature Coverage
+
+When specifying HookRelay work, read the applicable sections of the [project brief](../../../docs/HookRelay_Project_Description.md), the constitution, and related existing feature specs. Scope one feature per invocation; do not interpret the brief as authorization to implement every feature.
+
+In the spec, record source section references and priorities (MUST/SHOULD/NICE TO HAVE), what this feature owns, related feature paths/contracts it depends on, and what remains outside its scope. A missing dependency must be identified as missing, not assumed complete. Preserve existing requirement IDs when revising a spec.
+
+Give each in-scope MUST a testable requirement and acceptance scenario, including applicable failure, concurrency, tenant-isolation, and security outcomes. Carry mandatory reliability/security evidence from the constitution into the spec explicitly so downstream task generation cannot omit it. Do not invent benchmark results or promote optional scope to mandatory work.
+
 - Focus on **WHAT** users need and **WHY**.
 - Avoid HOW to implement (no tech stack, APIs, code structure).
 - Written for business stakeholders, not developers.

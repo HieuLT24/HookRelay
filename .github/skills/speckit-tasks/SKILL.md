@@ -139,7 +139,18 @@ The tasks.md should be immediately executable - each task must be specific enoug
 
 **CRITICAL**: Tasks MUST be organized by user story to enable independent implementation and testing.
 
-**Tests are OPTIONAL**: Only generate test tasks if explicitly requested in the feature specification or if user requests TDD approach.
+**Tests follow project requirements**: Generate test tasks whenever required by the constitution, feature specification, or user. TDD is not a prerequisite for required tests. In HookRelay, applicable reliability, tenant-isolation, and security claims require automated evidence; reliability guarantees require failure-injection or concurrency tests against real PostgreSQL and Redis. Mocks alone do not satisfy those guarantees. Tests are optional only when none of these sources requires them.
+
+### Existing Code, Dependencies, and Coverage
+
+Before generating tasks, inspect the code, migrations, configuration, and tests relevant to the active feature. Record what is implemented, partial, or missing with file references. A module stub, schema field, installed dependency, or prose claim is not implemented behavior. Reuse working code; generate verification or corrective tasks for existing behavior instead of recreating project setup, schema, or authentication.
+
+Read the applicable sections of the [project brief](../../../docs/HookRelay_Project_Description.md) and the constitution. If the feature's spec or plan omits an applicable MUST requirement, report the source and required artifact correction; do not silently invent product behavior in tasks. Keep SHOULD/NICE TO HAVE work outside the active scope unless explicitly included.
+
+- Record cross-feature prerequisites in the dependency section: producer feature/path, required contract or behavior, evidence of availability, and dependent task IDs. Do not mark a task parallelizable while its prerequisite is unavailable. Report unresolved prerequisites rather than treating a future feature as implemented.
+- Add a coverage table to `tasks.md`: `Source requirement | Implementation task(s) or existing code | Verification task(s) | Expected result`. Use spec IDs, acceptance scenario references, plan decisions, and applicable constitution principles. Every in-scope MUST needs implementation coverage and a concrete verification method; mandatory automated checks need test tasks even when implementation already exists.
+- Each non-trivial task states its observable completion criterion and source reference, while preserving the checklist format. Test tasks name the scenario, required services, command or test entry point, and expected result. Include applicable crash boundaries, concurrent requests, queue loss/duplicate jobs, tenant isolation, and security rejection paths.
+- Before reporting completion, check for uncovered MUST requirements, missing required tests, duplicate work, and dependency cycles. Report unresolved gaps explicitly; do not describe the task list as ready to implement while they remain.
 
 ### Checklist Format (REQUIRED)
 
@@ -211,5 +222,7 @@ Every task MUST strictly follow this format:
 ## Done When
 
 - [ ] tasks.md generated with all phases, task IDs, and file paths
+- [ ] Existing behavior inspected, cross-feature prerequisites recorded, and every in-scope MUST mapped to implementation and verification
+- [ ] Required automated test tasks included; unresolved coverage or dependency gaps reported
 - [ ] Extension hooks dispatched or skipped according to the rules in Mandatory Post-Execution Hooks above
 - [ ] Completion reported to user with task count, story breakdown, and MVP scope

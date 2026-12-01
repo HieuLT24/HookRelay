@@ -145,6 +145,9 @@ Focus on high-signal findings. Limit to 50 findings total; aggregate remainder i
 - Requirements with zero associated tasks
 - Tasks with no mapped requirement/story
 - Success Criteria requiring buildable work (performance, security, availability) not reflected in tasks
+- In-scope MUST requirements without both implementation coverage (tasks or referenced existing code) and a concrete verification method; missing constitution-required automated tests are CRITICAL.
+- Missing cross-feature prerequisites, unavailable producer contracts, dependency cycles, or parallel markers that ignore dependencies. Check referenced feature artifacts only as needed; do not expand analysis into implementation of other features.
+- For HookRelay, compare the active scope's source references with the applicable project brief sections. Report omitted applicable MUST requirements as artifact gaps; the brief does not authorize adding all project features to the current feature.
 
 #### F. Inconsistency
 
@@ -178,6 +181,8 @@ Output a Markdown report (no file writes) with the following structure:
 
 | Requirement Key | Has Task? | Task IDs | Notes |
 |-----------------|-----------|----------|-------|
+
+Distinguish implementation coverage from verification coverage in this table. Include references to reused code and required test tasks where present. Missing evidence references are gaps; this artifact analysis does not execute tests or certify runtime behavior.
 
 **Constitution Alignment Issues:** (if any)
 
