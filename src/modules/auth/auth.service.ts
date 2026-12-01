@@ -1,10 +1,12 @@
 import {
   ConflictException,
   Injectable,
+  OnModuleInit,
   UnauthorizedException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as argon2 from 'argon2';
+import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CredentialsDto } from './auth.dto';
@@ -12,12 +14,18 @@ import { AuthenticatedUser } from './auth.types';
 import { LoginThrottleService } from './login-throttle.service';
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
+  private dummyPasswordHash!: string;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly loginThrottle: LoginThrottleService,
   ) {}
+
+  async onModuleInit(): Promise<void> {
+    this.dummyPasswordHash = await argon2.hash(randomBytes(32));
+  }
 
   async register(credentials: CredentialsDto): Promise<AuthenticatedUser> {
     const email = this.normalizeEmail(credentials.email);
@@ -42,7 +50,8 @@ export class AuthService {
     this.loginThrottle.assertAllowed(ip, email);
 
     const user = await this.prisma.user.findUnique({ where: { email } });
-    const valid = user ? await argon2.verify(user.passwordHash, credentials.password) : false;
+    // Unknown accounts still incur password verification work.
+    const valid = await argon2.verify(user?.passwordHash ?? this.dummyPasswordHash, credentials.password);
 
     if (!valid || !user) {
       this.loginThrottle.recordFailure(ip, email);

@@ -8,7 +8,7 @@ Implement the first dashboard/API boundary for HookRelay as a NestJS modular mon
 
 ## Technical Context
 
-**Language/Version**: Node.js LTS (repository requires Node >=22.18.0), TypeScript 6
+**Language/Version**: Node.js LTS (repository requires Node >=24.9.0 for installed NestJS ESM/Jest interop), TypeScript 6
 
 **Primary Dependencies**: NestJS, Prisma, PostgreSQL, Passport/JWT, Argon2, class-validator/class-transformer, Swagger, BullMQ/Redis, undici
 

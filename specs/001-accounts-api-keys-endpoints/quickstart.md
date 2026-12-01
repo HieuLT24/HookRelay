@@ -9,7 +9,7 @@
 ```powershell
 npm install
 npm run prisma:generate
-npm run prisma:migrate -- --name accounts_api_keys_endpoints
+node node_modules/prisma/build/index.js migrate deploy
 ```
 
 ## API validation
@@ -26,7 +26,7 @@ Expected outcomes:
 
 ## SSRF validation
 
-Test HTTPS public destinations, HTTP with the local flag off/on, localhost, loopback, RFC1918 private ranges, `169.254.169.254`, blocked IPv6 ranges, malformed hosts, and a hostname resolving to both public and blocked addresses. Registration must reject every blocked case. A delivery-engine test must use the same validator after DNS changes and prove no outbound request is made when send-time validation fails.
+Test HTTPS public destinations, HTTP with the local flag off/on, localhost, loopback, RFC1918 private ranges, `169.254.169.254`, blocked IPv6 ranges, malformed hosts, and a hostname resolving to both public and blocked addresses. Registration must reject every blocked case. The unit suite checks repeated validation after DNS changes. Actual HTTP send-time address pinning and its delivery-engine test belong to week two; no sender is implemented here.
 
 ## Automated checks
 
@@ -37,4 +37,4 @@ npm test
 npm run test:e2e
 ```
 
-The reliability/security suite must run against real PostgreSQL and Redis and cover concurrent active-key creation, tenant isolation, generic login failures/throttling, soft-delete selection, and SSRF/DNS revalidation. Do not treat mock-only tests as evidence for those guarantees.
+Use the isolated database/Redis setup and migration commands in [README](../../README.md#automated-verification) before integration tests. Tests cover concurrent active-key creation, tenant isolation, generic login failures/throttling, soft-delete selection, SSRF rejection and transactional ingestion against real PostgreSQL/Redis. DNS mutation edge cases use deterministic unit spies; no claim of send-time HTTP safety is made. Do not treat mock-only tests as evidence for delivery guarantees.

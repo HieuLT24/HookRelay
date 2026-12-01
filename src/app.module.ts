@@ -10,10 +10,11 @@ import { SigningModule } from './modules/signing/signing.module';
 import { QueueModule } from './infrastructure/queue/queue.module';
 import { DeliveryEngineModule } from './infrastructure/delivery-engine/delivery-engine.module';
 import { SweeperModule } from './infrastructure/sweeper/sweeper.module';
+import { validateEnvironment } from './config/environment';
 
 @Module({
   imports: [
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     PrismaModule,
     AuthModule,
     ApiKeysModule,

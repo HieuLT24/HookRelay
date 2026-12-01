@@ -10,6 +10,10 @@ export class LoginThrottleService {
   private readonly blockMs = 60_000;
 
   assertAllowed(ip: string, email: string): void {
+    const now = Date.now();
+    for (const [key, state] of this.failures) {
+      if (state.blockedUntil <= now && now - state.windowStartedAt >= this.windowMs) this.failures.delete(key);
+    }
     for (const key of [this.key('ip', ip), this.key('email', email)]) {
       const state = this.failures.get(key);
       if (state && state.blockedUntil > Date.now()) {
@@ -31,8 +35,8 @@ export class LoginThrottleService {
     }
   }
 
-  clear(ip: string, email: string): void {
-    this.failures.delete(this.key('ip', ip));
+  clear(_ip: string, email: string): void {
+    // A successful account must not erase failures from other accounts on this IP.
     this.failures.delete(this.key('email', email));
   }
 

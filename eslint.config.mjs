@@ -9,7 +9,7 @@ export default [
     files: ['src/**/*.ts', 'test/**/*.ts'],
     languageOptions: {
       parser: tsParser,
-      parserOptions: { project: './tsconfig.json' },
+      parserOptions: { project: './tsconfig.test.json' },
     },
     plugins: { '@typescript-eslint': tseslint },
     rules: {

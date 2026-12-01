@@ -1,0 +1,24 @@
+import { Body, Controller, Headers, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiAcceptedResponse, ApiBadRequestResponse, ApiConflictResponse, ApiHeader, ApiSecurity, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ApiKeyGuard, ProducerRequest } from '../api-keys/api-key.guard';
+import { CreateEventDto } from './events.dto';
+import { EventsService } from './events.service';
+
+@ApiTags('Events')
+@Controller('events')
+export class EventsController {
+  constructor(private readonly events: EventsService) {}
+
+  @Post()
+  @HttpCode(202)
+  @UseGuards(ApiKeyGuard)
+  @ApiSecurity('producer')
+  @ApiHeader({ name: 'Idempotency-Key', required: false, description: '1–255 visible ASCII characters, scoped to tenant' })
+  @ApiAcceptedResponse({ description: 'Event and pending deliveries committed', schema: { properties: { eventId: { type: 'string', format: 'uuid' } } } })
+  @ApiBadRequestResponse({ description: 'Invalid body/header; maximum body size is 256 KiB (413)' })
+  @ApiUnauthorizedResponse({ description: 'Active producer API key required' })
+  @ApiConflictResponse({ description: 'Same Idempotency-Key with different content' })
+  create(@Req() request: ProducerRequest, @Body() dto: CreateEventDto, @Headers('idempotency-key') key?: string) {
+    return this.events.ingest(request.user.id, dto, key);
+  }
+}

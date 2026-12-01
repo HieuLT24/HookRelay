@@ -2,16 +2,82 @@
 
 Reliable webhook delivery platform built as a NestJS modular monolith.
 
+Week one is implemented: JWT accounts, revocable producer API keys, tenant-scoped
+endpoint management with SSRF checks, and transactional event ingestion with
+idempotency. Accepted events have durable PENDING delivery rows. Queue dispatch,
+HTTP delivery, HMAC, retries and recovery are week-two work; the worker entry point
+currently initializes the shared application but does not process deliveries.
+
 ## Local setup
 
-1. Copy `.env.example` to `.env` and adjust secrets.
-2. Start local infrastructure: `docker compose up -d postgres redis`.
+1. Install Node.js >=24.9 and dependencies with `npm install`.
+2. Copy `.env.example` to `.env`, set a random JWT secret of at least 32 characters,
+   and start infrastructure: `docker compose up -d postgres redis`.
 3. Generate Prisma Client: `npm run prisma:generate`.
-4. Apply the first development migration: `npm run prisma:migrate -- --name init`.
+4. Apply committed migrations: `node node_modules/prisma/build/index.js migrate deploy`.
 5. Build the API and worker: `npm run build`.
 6. Run the API with `npm run start:dev`; run the worker with `npm run start:worker:dev`.
 
 The API is served under `/api/v1`, with Swagger available at `/docs`.
+
+## Week-one API
+
+Register and login through `/auth/register` and `/auth/login`, then use the JWT
+as `Authorization: Bearer <token>` for `/auth/me`, `/api-keys` and `/endpoints`.
+API-key creation returns `{id, key, prefix, ...}`; save `key` immediately because
+it is never returned again. At most 10 keys may remain active per tenant.
+
+Create an endpoint with `{ "url": "https://your-public-receiver.example/hook",
+"eventTypes": ["order.paid"] }`. `*` subscribes to all types. Endpoint lists mask
+the signing secret; creation and authenticated detail reveal it. DELETE soft-deletes
+an endpoint and preserves event/delivery history. URLs must resolve only to public
+addresses; local HTTP opt-in does not bypass private-IP protection.
+
+```http
+POST /api/v1/events
+Authorization: Bearer hr_live_<key>
+Idempotency-Key: order-1042-paid
+Content-Type: application/json
+
+{"type":"order.paid","payload":{"orderId":1042,"amount":250000}}
+```
+
+Returns `202 {"eventId":"..."}` after event and eligible delivery rows commit.
+Reusing a tenant's Idempotency-Key with equal type/payload returns the original ID; changed
+content returns 409. JSON object key order is ignored, array order is preserved.
+Without Idempotency-Key, each request creates an independent event. Idempotency keys contain
+1–255 visible ASCII characters. Bodies are limited to 256 KiB and nesting to 64
+levels. Ingestion does not connect to Redis in week one.
+
+## Automated verification
+
+Tests use a separate local `hookrelay_test` database at port 55432 and Redis at
+56379. They ignore the normal DATABASE_URL and refuse other database names/hosts.
+They clean up only users/data created by the suite. Run from the repository root:
+
+```powershell
+docker compose -p hookrelay-test -f test/compose.yml up -d --wait
+$env:DATABASE_URL='postgresql://hookrelay:hookrelay@127.0.0.1:55432/hookrelay_test?schema=public'
+node node_modules/prisma/build/index.js migrate deploy
+Remove-Item Env:DATABASE_URL
+npm run build
+npm run lint
+npm test
+npm run test:e2e
+```
+
+The migration command targets the test database in that shell only; normal API
+startup reads `.env` again after the variable is removed. TEST_DATABASE_URL and
+TEST_REDIS_URL can override the test connections (database must remain local and
+named `hookrelay_test`). Stop this test stack with
+`docker compose -p hookrelay-test -f test/compose.yml stop` when finished.
+
+Jest uses Node's experimental VM modules for the installed NestJS ESM packages;
+see [Jest ESM support](https://jestjs.io/docs/ecmascript-modules).
+The suite proves 50-way identical ingestion, conflicting concurrent requests,
+concurrent API-key limits, transaction rollback through an injected DB failure,
+tenant isolation, revocation, SSRF validation and acceptance with Redis unavailable.
+Unit tests supplement DNS/IP edge cases; send-time pinning awaits the delivery engine.
 
 ## Frontend
 
@@ -26,4 +92,7 @@ npm run dev
 It expects the API at `http://localhost:3000/api/v1` by default. Override it
 with `frontend/.env` and `VITE_API_URL` when needed.
 
-PostgreSQL is the durable source of truth. Redis/BullMQ is used for scheduling and dispatch only. Delivery semantics are at-least-once; receivers must deduplicate by webhook ID.
+See [architecture](./docs/architecture.md), [security](./docs/security.md) and
+[delivery guarantees](./docs/delivery-guarantees.md) for implemented behavior and
+the remaining delivery-engine boundary. No throughput or delivery benchmark is
+claimed yet.
