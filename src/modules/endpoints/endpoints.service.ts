@@ -42,6 +42,22 @@ export class EndpointsService {
     return this.detail(userId, id);
   }
 
+  async rotate(userId: string, id: string) {
+    const secret = 'whsec_' + randomBytes(32).toString('hex');
+    const [rotated] = await this.prisma.$queryRaw<{ signingSecret: string; previousValidUntil: Date }[]>`
+      UPDATE endpoints SET previous_secret = signing_secret, signing_secret = ${secret},
+        previous_until = (now() AT TIME ZONE 'UTC') + interval '24 hours', updated_at = now()
+      WHERE id = ${id}::uuid AND user_id = ${userId}::uuid AND deleted_at IS NULL
+        AND (previous_until IS NULL OR previous_until <= now() AT TIME ZONE 'UTC')
+      RETURNING signing_secret AS "signingSecret", previous_until AS "previousValidUntil"
+    `;
+    if (!rotated) {
+      await this.detail(userId, id);
+      throw new ConflictException('Rotation already in progress');
+    }
+    return rotated;
+  }
+
   async bulkReplay(userId: string, id: string) {
     const endpoint = await this.detail(userId, id);
     if (endpoint.status !== 'ACTIVE') throw new ConflictException('Endpoint is not active');

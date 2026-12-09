@@ -23,6 +23,7 @@ interface Candidate {
   unavailable: boolean;
   url: string;
   signingSecret: string;
+  previousSecret: string | null;
   now: Date;
 }
 
@@ -56,6 +57,7 @@ export class DeliveryStore {
         SELECT d.id, d.status, d.attempt_count AS "attemptCount", d.cycle_start AS "cycleStart", ev.id AS "eventId",
                ev.type, ev.payload, ev.created_at AS "createdAt", e.id AS "endpointId",
                e.status AS "endpointStatus", e.url, e.signing_secret AS "signingSecret",
+               CASE WHEN e.previous_until > ${dbNow} THEN e.previous_secret END AS "previousSecret",
                (e.deleted_at IS NOT NULL OR e.status = 'DISABLED' OR e.user_id <> ev.user_id) AS unavailable,
                ${dbNow} AS now
         FROM deliveries d JOIN endpoints e ON e.id = d.endpoint_id JOIN events ev ON ev.id = d.event_id
@@ -93,7 +95,7 @@ export class DeliveryStore {
         attempts: { create: { attemptNumber, startedAt: row.now } },
       } });
       return {
-        id, eventId: row.eventId, endpointId: row.endpointId, attemptNumber, url: row.url, signingSecret: row.signingSecret,
+        id, eventId: row.eventId, endpointId: row.endpointId, attemptNumber, url: row.url, signingSecret: row.signingSecret, previousSecret: row.previousSecret,
         body: JSON.stringify({ id: row.eventId, type: row.type, payload: row.payload, createdAt: row.createdAt }),
       };
     });

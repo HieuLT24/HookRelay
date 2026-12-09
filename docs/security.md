@@ -12,7 +12,7 @@ serialize key creation so concurrent requests cannot exceed 10 active keys.
 Management APIs derive tenant identity from JWTs. Producer ingestion derives it
 from the key digest, never a client-provided tenant ID. Endpoint and key identifiers
 belonging to other tenants return 404. Endpoint signing secrets are returned on
-creation/detail and masked in lists; encryption and rotation remain future work.
+creation/detail and masked in lists; rotation supports a 24-hour overlap. Endpoint secrets are not encrypted at rest by the application.
 
 ## Endpoint URL policy
 
@@ -31,7 +31,7 @@ DNS requests have bounded timeouts/tries, and validation returns checked address
 Before each attempt, the worker revalidates the URL and pins a fresh connection
 to a checked address, retaining the hostname for TLS verification and Host.
 It does not follow redirects. The deadline includes validation and connection;
-response headers are limited to 16 KiB and the response body is discarded.
+response headers are limited to 16 KiB. For HTTP errors only, up to 2048 response bytes are sampled into the attempt record within the request deadline; snippets are not logged or exposed by the dashboard API.
 Requests are signed as described in the [receiver guide](./receiver-guide.md).
 
 ## Request and configuration boundaries

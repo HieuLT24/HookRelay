@@ -9,6 +9,7 @@ import { EndpointUrlValidationService } from '../../modules/endpoints/endpoint-u
 interface Webhook {
   url: string;
   signingSecret: string;
+  previousSecret?: string | null;
   deliveryId: string;
   body: string;
 }
@@ -44,8 +45,9 @@ export class WebhookSender {
       const [pinned] = destination.addresses;
       const url = new URL(destination.url);
       const timestamp = String(Math.floor(Date.now() / 1000));
-      const signature = createHmac('sha256', input.signingSecret)
-        .update(input.deliveryId + '.' + timestamp + '.').update(input.body).digest('hex');
+      const secrets = input.previousSecret ? [input.signingSecret, input.previousSecret] : [input.signingSecret];
+      const signature = secrets.map(secret => 'v1=' + createHmac('sha256', secret)
+        .update(input.deliveryId + '.' + timestamp + '.').update(input.body).digest('hex')).join(',');
       const transport = url.protocol === 'https:' ? https : http;
       const details: Pick<SendResult, 'retryAfterMs' | 'responseSnippet'> = {};
       const statusCode = await new Promise<number>((resolve, reject) => {
@@ -63,7 +65,7 @@ export class WebhookSender {
             'Content-Length': Buffer.byteLength(input.body),
             'X-Webhook-Id': input.deliveryId,
             'X-Webhook-Timestamp': timestamp,
-            'X-Webhook-Signature': 'v1=' + signature,
+            'X-Webhook-Signature': signature,
           },
         }, (response) => {
           const status = response.statusCode!;

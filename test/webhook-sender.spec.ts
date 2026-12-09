@@ -56,6 +56,18 @@ describe('webhook sender', () => {
     expect(req.headers['x-webhook-id']).toBe(input.deliveryId);
   });
 
+  it('allows a receiver using either rotation secret and rejects tampered or stale messages', async () => {
+    const { verify } = require('../tools/mock-receiver/server.cjs');
+    server.once('request', (req, res) => {
+      const bytes = Buffer.from(input.body);
+      const matches = verify('old-secret', req.headers, bytes) && verify(input.signingSecret, req.headers, bytes)
+        && !verify('wrong-secret', req.headers, bytes) && !verify(input.signingSecret, req.headers, Buffer.from('changed'))
+        && !verify(input.signingSecret, req.headers, bytes, Date.now() + 310000);
+      res.writeHead(matches ? 200 : 401).end();
+    });
+    await expect(sender.send({ ...input, previousSecret: 'old-secret' })).resolves.toMatchObject({statusCode: 200});
+  });
+
   it('does not follow a redirect or wait for its response body', async () => {
     const handler = jest.fn((_req, res) => {
       res.writeHead(302, { Location: pinnedUrl });
