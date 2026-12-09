@@ -1,0 +1,18 @@
+name: Verify
+on: [push, pull_request]
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: 24, cache: npm}
+      - run: npm ci && npm --prefix frontend ci
+      - run: docker compose -p hookrelay-test -f test/compose.yml up -d --wait
+      - run: npm run prisma:generate && npx prisma migrate deploy
+        env:
+          DATABASE_URL: postgresql://hookrelay:hookrelay@127.0.0.1:55432/hookrelay_test
+      - run: npm run build && npm run lint && npm test -- --runInBand && npm run test:e2e
+      - run: node tools/load-test/run.cjs
+      - run: npm --prefix frontend test && npm --prefix frontend run build
+      - run: docker build --target api . && docker build --target web .
