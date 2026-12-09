@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { randomBytes } from 'node:crypto';
 import { PrismaService } from '../../prisma/prisma.service';
 import { EndpointUrlValidationService } from './endpoint-url-validation.service';
@@ -40,6 +40,19 @@ export class EndpointsService {
     const result = await this.prisma.endpoint.updateMany({ where: { id, userId, deletedAt: null }, data: { ...dto, url } });
     if (!result.count) throw new NotFoundException('Endpoint not found');
     return this.detail(userId, id);
+  }
+
+  async bulkReplay(userId: string, id: string) {
+    const endpoint = await this.detail(userId, id);
+    if (endpoint.status !== 'ACTIVE') throw new ConflictException('Endpoint is not active');
+    const count = await this.prisma.$executeRaw`
+      UPDATE deliveries d SET status = 'PENDING', cycle_start = attempt_count, next_attempt_at = now() AT TIME ZONE 'UTC',
+        locked_until = NULL, last_error = NULL, last_status_code = NULL
+      FROM events ev, endpoints ep WHERE ep.id = ${id}::uuid AND d.endpoint_id = ep.id AND ep.status = 'ACTIVE'
+        AND ep.deleted_at IS NULL AND ep.user_id = ${userId}::uuid AND d.event_id = ev.id AND ev.user_id = ep.user_id
+        AND d.status = 'FAILED'
+    `;
+    return { queued: count };
   }
 
   async remove(userId: string, id: string): Promise<void> {

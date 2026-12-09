@@ -27,6 +27,12 @@ export class EndpointsController {
   @Get(':id')
   detail(@Req() req: DashboardRequest, @Param('id', ParseUUIDPipe) id: string) { return this.endpoints.detail(req.user.id, id); }
 
+  @Post(':id/replay-failed')
+  @HttpCode(202)
+  bulkReplay(@Req() req: DashboardRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.endpoints.bulkReplay(req.user.id, id);
+  }
+
   @Patch(':id')
   update(@Req() req: DashboardRequest, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateEndpointDto) {
     return this.endpoints.update(req.user.id, id, dto);
