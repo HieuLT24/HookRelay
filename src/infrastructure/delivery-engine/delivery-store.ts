@@ -31,12 +31,16 @@ interface Candidate {
 export class DeliveryStore {
   private readonly maxAttempts: number;
   private readonly leaseMs: number;
+  private readonly concurrency: number;
+  private readonly perSecond: number;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
     @Inject(ConfigService) config: ConfigService,
   ) {
     this.maxAttempts = 1 + Number(config.getOrThrow('WEBHOOK_MAX_RETRIES'));
+    this.concurrency = Number(config.get('ENDPOINT_CONCURRENCY') ?? 0);
+    this.perSecond = Number(config.get('ENDPOINT_PER_SECOND') ?? 0);
     // Leave time after the bounded send to persist its result.
     this.leaseMs = Number(config.getOrThrow('WEBHOOK_TIMEOUT_MS')) + 30_000;
   }
@@ -45,6 +49,11 @@ export class DeliveryStore {
     const rows = await this.prisma.$queryRaw<{ id: string }[]>`
       SELECT d.id FROM deliveries d JOIN endpoints e ON e.id = d.endpoint_id
       WHERE ${due} AND (e.status <> 'PAUSED' OR e.deleted_at IS NOT NULL OR d.status = 'IN_FLIGHT')
+        AND (e.next_send_at IS NULL OR e.next_send_at <= ${dbNow} OR d.status = 'IN_FLIGHT')
+        AND (${this.concurrency} = 0 OR d.status = 'IN_FLIGHT' OR (
+          SELECT count(*) FROM deliveries active WHERE active.endpoint_id = e.id AND active.status = 'IN_FLIGHT'
+          AND active.locked_until > ${dbNow}
+        ) < ${this.concurrency})
       ORDER BY d.next_attempt_at, d.id LIMIT 100
     `;
     return rows.map(({ id }) => id);
@@ -89,6 +98,20 @@ export class DeliveryStore {
         return null;
       }
 
+      if (this.concurrency || this.perSecond) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM endpoints WHERE id = ${row.endpointId}::uuid AND deleted_at IS NULL AND status = 'ACTIVE'
+            AND (next_send_at IS NULL OR next_send_at <= ${dbNow}) FOR UPDATE SKIP LOCKED
+        `;
+        if (!locked.length) return null;
+        if (this.concurrency) {
+          const active = await tx.delivery.count({ where: { endpointId: row.endpointId, status: 'IN_FLIGHT', lockedUntil: { gt: row.now } } });
+          if (active >= this.concurrency) return null;
+        }
+        if (this.perSecond) await tx.endpoint.update({ where: { id: row.endpointId },
+          data: { nextSendAt: new Date(+row.now + Math.ceil(1000 / this.perSecond)) } });
+      }
+
       const attemptNumber = row.attemptCount + 1;
       await tx.delivery.update({ where: { id }, data: {
         status: 'IN_FLIGHT', attemptCount: attemptNumber, lockedUntil: new Date(row.now.getTime() + this.leaseMs),
@@ -105,8 +128,8 @@ export class DeliveryStore {
     const { statusCode, error } = result;
     await this.prisma.$transaction(async (tx) => {
       // The attempt number fences an old worker whose claim has already been recovered.
-      const [current] = await tx.$queryRaw<{ now: Date; startedAt: Date; cycleStart: number }[]>`
-        SELECT ${dbNow} AS now, a.started_at AS "startedAt", d.cycle_start AS "cycleStart" FROM deliveries d
+      const [current] = await tx.$queryRaw<{ now: Date; startedAt: Date; cycleStart: number; endpointId: string }[]>`
+        SELECT d.endpoint_id AS "endpointId", ${dbNow} AS now, a.started_at AS "startedAt", d.cycle_start AS "cycleStart" FROM deliveries d
         JOIN delivery_attempts a ON a.delivery_id = d.id AND a.attempt_number = d.attempt_count
         WHERE d.id = ${id}::uuid AND d.status = 'IN_FLIGHT' AND d.attempt_count = ${attemptNumber}
         FOR UPDATE OF d
