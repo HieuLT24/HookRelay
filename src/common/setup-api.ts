@@ -8,7 +8,7 @@ export function setupApi(app: INestApplication): void {
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
   const config = new DocumentBuilder()
     .setTitle('HookRelay API')
-    .setDescription('Durable event ingestion; delivery processing is under development.')
+    .setDescription('Durable event ingestion, webhook delivery and account-scoped attempt history.')
     .setVersion('0.1.0')
     .addBearerAuth()
     .addApiKey({ type: 'apiKey', in: 'header', name: 'Authorization', description: 'Bearer hr_live_<key>' }, 'producer')

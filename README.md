@@ -19,7 +19,7 @@ not ordered: receivers should deduplicate by the stable `X-Webhook-Id`.
 
 The API is served under `/api/v1`, with Swagger available at `/docs`.
 
-## Week-one API
+## Accounts and ingestion
 
 Register and login through `/auth/register` and `/auth/login`, then use the JWT
 as `Authorization: Bearer <token>` for `/auth/me`, `/api-keys` and `/endpoints`.
@@ -48,6 +48,22 @@ Without Idempotency-Key, each request creates an independent event. Idempotency 
 1–255 visible ASCII characters. Bodies are limited to 256 KiB and nesting to 64
 levels. Ingestion does not connect to Redis. Both the API and the worker must be
 running for a newly submitted event to reach its receiver.
+
+## Delivery history
+
+Use a dashboard JWT (not a producer key) for both read-only endpoints:
+
+- `GET /api/v1/deliveries` returns `{items, total, page, limit}`, newest first.
+  Optional filters: `endpointId`, `status`, and inclusive ISO timestamps
+  `from` / `to` on the delivery's creation time. Pages start at 1; the default
+  limit is 20 and the maximum is 100.
+- `GET /api/v1/deliveries/:id` returns the related event and attempts in attempt
+  number order, including start time, HTTP status and/or error. `nextAttemptAt`
+  is shown only for a scheduled retry. A delivery outside the caller's account
+  returns 404, just like a nonexistent delivery.
+
+For example, a delivery can be `SUCCEEDED` with attempt 1 returning HTTP 503
+and attempt 2 returning HTTP 200. Reading its history does not send a webhook.
 
 ## Automated verification
 
@@ -83,9 +99,8 @@ and a signed request reaching a test receiver through the worker.
 ## Frontend
 
 The React/Vite console lives in [`frontend/`](./frontend). It connects JWT accounts,
-endpoint CRUD, API-key creation/revocation and producer-authenticated event ingestion.
-Delivery history/replay and settings remain unavailable until their backend APIs
-exist; no demo records or delivery success metrics are presented as live data.
+endpoint CRUD, API-key creation/revocation, producer-authenticated event ingestion,
+and delivery history. Replay and settings are not available.
 
 ```bash
 cd frontend

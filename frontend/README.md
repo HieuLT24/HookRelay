@@ -11,7 +11,7 @@ React/Vite frontend for the HookRelay developer console.
 - `src/features/endpoints/` — receiver list, detail, creation, editing, deletion and signing-secret reveal.
 - `src/features/api-keys/` — producer key metadata, one-time secret creation and revocation.
 - `src/features/events/` — producer-authenticated event ingestion.
-- `src/features/delivery/` — sidebar, account details and availability notices.
+- `src/features/delivery/` — sidebar, account details, filtered delivery history and attempt detail.
 - `src/styles.css` — shared typography and auth layout.
 
 ## Connected backend features
@@ -24,11 +24,9 @@ The console only calls APIs currently implemented in the backend:
 | Endpoints | `GET/POST /endpoints`, `GET/PATCH/DELETE /endpoints/:id` | Manage URL, description, exact event subscriptions and ACTIVE/PAUSED/DISABLED status. |
 | Producer keys | `GET/POST /api-keys`, `DELETE /api-keys/:id` | Create, list prefixes and revoke keys. Full keys appear only in their creation result. |
 | Event ingestion | `POST /events` | Submit a JSON object with a producer key and optional `Idempotency-Key`; display the accepted event ID. |
+| Delivery history | `GET /deliveries`, `GET /deliveries/:id` | Filter and page through your deliveries; open one to see its event, each attempt and any scheduled retry. |
 
-Delivery processing, delivery/attempt history, replay, event history, health and
-settings APIs are not implemented. The console shows availability notices instead
-of fabricated records, success metrics or editable security controls. Overview
-has been removed.
+Replay, standalone event history, health and settings APIs are not implemented.
 
 JWTs are stored in `sessionStorage`. A dashboard `401` returns to sign-in; a bad
 producer key does not sign the dashboard out. Logout clears the local JWT because

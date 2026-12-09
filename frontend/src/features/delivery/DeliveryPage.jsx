@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import EndpointsPage from '../endpoints/EndpointsPage';
 import ApiKeysPage from '../api-keys/ApiKeysPage';
 import EventsPage from '../events/EventsPage';
+import DeliveryHistory from './DeliveryHistory';
 import './delivery.css';
 
 const pages = {
@@ -93,15 +94,7 @@ function DeliveryPage({ user, auth, onSignOut }) {
         {activeView === 'endpoints' && <EndpointsPage auth={auth} />}
         {activeView === 'apiKeys' && <ApiKeysPage auth={auth} />}
         {activeView === 'events' && <EventsPage />}
-        {activeView === 'deliveries' && <section className="console-panel console-unavailable">
-          <span className="unavailable-icon" aria-hidden="true">↗</span>
-          <h2>Delivery history is not available yet</h2>
-          <p>Event acceptance is ready. Delivery processing, attempt history and replay are not available in this version. Accepted events remain pending.</p>
-          <div className="console-actions">
-            <button className="console-button is-primary" type="button" onClick={() => navigate('endpoints')}>Manage endpoints</button>
-            <button className="console-button" type="button" onClick={() => navigate('events')}>Send an event</button>
-          </div>
-        </section>}
+        {activeView === 'deliveries' && <DeliveryHistory auth={auth} />}
         {activeView === 'settings' && <section className="console-panel console-unavailable">
           <h2>Workspace settings are not available yet</h2>
           <p>Retry policies and outbound security cannot be changed from the console in this version.</p>
