@@ -1,0 +1,61 @@
+x-app: &app
+  image: hookrelay-api:local
+  pull_policy: never
+  environment:
+    NODE_ENV: production
+    DATABASE_URL: postgresql://hookrelay:${POSTGRES_PASSWORD:?set a random hex password}@postgres:5432/hookrelay
+    JWT_SECRET: ${JWT_SECRET:?set a random JWT secret}
+    REDIS_URL: redis://redis:6379
+    ENDPOINT_PER_SECOND: ${ENDPOINT_PER_SECOND:-0}
+    ENDPOINT_CONCURRENCY: ${ENDPOINT_CONCURRENCY:-0}
+    INGEST_PER_SECOND: ${INGEST_PER_SECOND:-0}
+    BREAKER_FAILURES: ${BREAKER_FAILURES:-0}
+    FRONTEND_ORIGIN: https://${SITE_ADDRESS:?set your DNS hostname}
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: hookrelay
+      POSTGRES_USER: hookrelay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pg:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hookrelay"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+  migrate:
+    <<: *app
+    build: {context: ., target: api}
+    restart: "no"
+    command: ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
+    depends_on:
+      postgres: {condition: service_healthy}
+  api:
+    <<: *app
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+  worker:
+    <<: *app
+    command: ["node", "dist/worker.js"]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_started}
+  web:
+    build: {context: ., target: web}
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    ports: ["80:80", "443:443"]
+    volumes: [certs:/data, caddy_config:/config]
+    depends_on: [api]
+    restart: unless-stopped
+volumes:
+  pg:
+  certs:
+  caddy_config:

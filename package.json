@@ -37,6 +37,7 @@
     "ioredis": "^6.0.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "prisma": "6.19.0",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
     "undici": "^8.12.4"
@@ -54,7 +55,6 @@
     "@typescript-eslint/parser": "^8.72.2",
     "eslint": "^10.14.0",
     "jest": "^30.5.2",
-    "prisma": "^6.19.0",
     "supertest": "^7.3.2",
     "ts-jest": "^29.4.15",
     "tsx": "^4.23.15",
