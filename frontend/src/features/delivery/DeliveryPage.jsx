@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import EndpointsPage from '../endpoints/EndpointsPage';
 import ApiKeysPage from '../api-keys/ApiKeysPage';
+import EventHistory from '../events/EventHistory';
 import EventsPage from '../events/EventsPage';
 import DeliveryHistory from './DeliveryHistory';
 import './delivery.css';
@@ -93,7 +94,7 @@ function DeliveryPage({ user, auth, onSignOut }) {
 
         {activeView === 'endpoints' && <EndpointsPage auth={auth} />}
         {activeView === 'apiKeys' && <ApiKeysPage auth={auth} />}
-        {activeView === 'events' && <EventsPage />}
+        {activeView === 'events' && <><EventsPage /><EventHistory auth={auth} /></>}
         {activeView === 'deliveries' && <DeliveryHistory auth={auth} />}
         {activeView === 'settings' && <section className="console-panel console-unavailable">
           <h2>Workspace settings are not available yet</h2>

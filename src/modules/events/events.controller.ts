@@ -1,13 +1,31 @@
-import { Body, Controller, Headers, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Query, ParseUUIDPipe, Headers, HttpCode, Post, Req, UseGuards } from '@nestjs/common';
 import { ApiAcceptedResponse, ApiBadRequestResponse, ApiConflictResponse, ApiHeader, ApiSecurity, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ApiKeyGuard, ProducerRequest } from '../api-keys/api-key.guard';
-import { CreateEventDto } from './events.dto';
+import type { Request } from 'express';
+import { AuthenticatedUser } from '../auth/auth.types';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { ApiBearerAuth } from '@nestjs/swagger';
+import { CreateEventDto, ListEventsDto } from './events.dto';
 import { EventsService } from './events.service';
 
 @ApiTags('Events')
 @Controller('events')
 export class EventsController {
   constructor(private readonly events: EventsService) {}
+
+  @Get()
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  list(@Req() request: Request & { user: AuthenticatedUser }, @Query() query: ListEventsDto) {
+    return this.events.list(request.user.id, query);
+  }
+
+  @Get(':id')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
+  detail(@Req() request: Request & { user: AuthenticatedUser }, @Param('id', ParseUUIDPipe) id: string) {
+    return this.events.detail(request.user.id, id);
+  }
 
   @Post()
   @HttpCode(202)
