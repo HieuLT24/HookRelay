@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, OnModuleDestroy } from '@nestjs/common';
+import { BadRequestException, Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Resolver } from 'node:dns/promises';
 import { BlockList, isIP } from 'node:net';
@@ -26,7 +26,7 @@ export interface ValidatedDestination {
 export class EndpointUrlValidationService implements OnModuleDestroy {
   private readonly resolver = new Resolver({ timeout: 1500, tries: 1 });
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(@Inject(ConfigService) private readonly config: ConfigService) {}
 
   onModuleDestroy(): void { this.resolver.cancel(); }
 

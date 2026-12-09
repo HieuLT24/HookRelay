@@ -8,14 +8,21 @@ not depend on Redis. Equal tenant/idempotency-key and equal type/payload reuse t
 event; changed content returns 409. Database uniqueness handles concurrent ingestion.
 Events with no matching endpoints are retained with no delivery rows.
 
-## Target for week two
+## From acceptance to delivery
 
 HookRelay targets at-least-once delivery. It does not guarantee exactly-once delivery
 or event ordering. Receivers must deduplicate using a stable webhook ID and process
 events idempotently. A receiver may accept a request before a worker crashes without
 recording success, so recovery can resend it.
 
-HTTP sending, stable webhook headers, retries and sweeper recovery are not implemented
-yet. Pending database rows currently remain pending; a 202 response does not mean
-the receiver has been contacted. Worker-crash and multi-worker delivery guarantees
-will require separate failure-injection/concurrency tests.
+A 202 from the API does not mean the receiver has been contacted. A 2xx from
+the receiver completes the delivery. Any other status, timeout, validation or
+network failure is retried after 1s, 2s, 4s, etc., capped at one hour. The
+worker scans roughly once per second, so these are minimum delays.
+`WEBHOOK_MAX_RETRIES` is in addition to the first attempt (default: 8 retries).
+Exhausting the budget leaves a FAILED row, not a promise of eventual success.
+
+If a worker exits before recording a result, the next claim after lease expiry
+marks that attempt `lease_expired`. The lease spans the configured HTTP deadline
+plus 30 seconds. Recovery consumes the same attempt budget and ignores results
+from workers whose attempts have already been replaced. There is no manual replay API.

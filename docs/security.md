@@ -28,11 +28,11 @@ documentation and 6to4 ranges; mapped IPv4, local and transition ranges outside
 that range are rejected. Mixed public/blocked DNS answers fail closed.
 DNS requests have bounded timeouts/tries, and validation returns checked addresses.
 
-The validator is exported for reuse at send time. The future HTTP sender must
-revalidate and pin its actual connection to a checked address without a second
-uncontrolled resolution, disable redirects, and bound time and response bytes.
-Registration-time checks alone do not prove DNS-rebinding-safe HTTP delivery.
-No outbound HTTP client or HMAC signing exists yet.
+Before each attempt, the worker revalidates the URL and pins a fresh connection
+to a checked address, retaining the hostname for TLS verification and Host.
+It does not follow redirects. The deadline includes validation and connection;
+response headers are limited to 16 KiB and the response body is discarded.
+Requests are signed as described in the [receiver guide](./receiver-guide.md).
 
 ## Request and configuration boundaries
 

@@ -2,11 +2,10 @@
 
 Reliable webhook delivery platform built as a NestJS modular monolith.
 
-Week one is implemented: JWT accounts, revocable producer API keys, tenant-scoped
-endpoint management with SSRF checks, and transactional event ingestion with
-idempotency. Accepted events have durable PENDING delivery rows. Queue dispatch,
-HTTP delivery, HMAC, retries and recovery are week-two work; the worker entry point
-currently initializes the shared application but does not process deliveries.
+The API handles JWT accounts, revocable producer keys, tenant-scoped endpoints
+and idempotent event ingestion. The separate worker picks up committed deliveries,
+sends signed webhooks and persists attempts and retries. Delivery is at-least-once,
+not ordered: receivers should deduplicate by the stable `X-Webhook-Id`.
 
 ## Local setup
 
@@ -47,7 +46,8 @@ Reusing a tenant's Idempotency-Key with equal type/payload returns the original 
 content returns 409. JSON object key order is ignored, array order is preserved.
 Without Idempotency-Key, each request creates an independent event. Idempotency keys contain
 1–255 visible ASCII characters. Bodies are limited to 256 KiB and nesting to 64
-levels. Ingestion does not connect to Redis in week one.
+levels. Ingestion does not connect to Redis. Both the API and the worker must be
+running for a newly submitted event to reach its receiver.
 
 ## Automated verification
 
@@ -77,7 +77,8 @@ see [Jest ESM support](https://jestjs.io/docs/ecmascript-modules).
 The suite proves 50-way identical ingestion, conflicting concurrent requests,
 concurrent API-key limits, transaction rollback through an injected DB failure,
 tenant isolation, revocation, SSRF validation and acceptance with Redis unavailable.
-Unit tests supplement DNS/IP edge cases; send-time pinning awaits the delivery engine.
+Delivery tests also cover concurrent claims, lease recovery, retry exhaustion,
+and a signed request reaching a test receiver through the worker.
 
 ## Frontend
 
@@ -100,5 +101,5 @@ behavior and frontend checks.
 
 See [architecture](./docs/architecture.md), [security](./docs/security.md) and
 [delivery guarantees](./docs/delivery-guarantees.md) for implemented behavior and
-the remaining delivery-engine boundary. No throughput or delivery benchmark is
+the worker's retry and recovery policies. No throughput or delivery benchmark is
 claimed yet.

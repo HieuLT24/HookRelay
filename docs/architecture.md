@@ -1,6 +1,8 @@
 # HookRelay architecture
 
-HookRelay is a modular monolith with separate API and worker entry points. PostgreSQL is the source of truth. Week one implements account, producer-key and endpoint APIs plus durable ingestion. Redis/BullMQ scheduling, HTTP delivery and recovery are planned for week two; the worker currently initializes the application context only.
+HookRelay is a modular monolith with separate API and worker entry points.
+PostgreSQL owns events, delivery state and attempts; Redis/BullMQ dispatches jobs
+that contain only a delivery ID. Only the worker opens queue connections.
 
 The domain modules live under `src/modules`, while queue, delivery, and recovery concerns live under `src/infrastructure`.
 
@@ -14,8 +16,10 @@ The domain modules live under `src/modules`, while queue, delivery, and recovery
 5. On concurrent unique-key conflict, read the committed winner and compare hash;
    return its event ID or 409. Any delivery insertion failure rolls back the event.
 
-Redis is not needed for acceptance. Pending rows form the outbox for the future
-database-driven dispatcher/sweeper. This version does not send webhooks.
+Redis is not needed for acceptance. The worker polls up to 100 due rows per
+scan and enqueues them with their delivery IDs as job IDs. Lost jobs can be
+rebuilt from PostgreSQL on the next scan. Each worker can process eight jobs
+concurrently; it doesn't hold a database transaction open while contacting a receiver.
 
 ## Data relationships
 
@@ -36,7 +40,7 @@ Checks require nonnegative attempt counts, positive attempt numbers and non-empt
 non-null endpoint subscriptions. Endpoint deletion updates deleted_at rather than
 removing the row; delivery history is retained.
 
-## Planned delivery lifecycle
+## Delivery lifecycle
 
 ```mermaid
 stateDiagram-v2
@@ -45,9 +49,10 @@ stateDiagram-v2
     IN_FLIGHT --> RETRYING: failure with budget remaining
     IN_FLIGHT --> FAILED: attempt budget exhausted
     RETRYING --> IN_FLIGHT: retry due
-    IN_FLIGHT --> RETRYING: expired lock recovered
-    FAILED --> PENDING: authorized replay
+    IN_FLIGHT --> IN_FLIGHT: expired lease, new attempt
+    PENDING --> FAILED: endpoint unavailable
 ```
 
-Only creation of PENDING rows is implemented. Claim, retry, replay and recovery
-must be implemented and tested before the delivery semantics are operational.
+An atomic claim creates a numbered attempt and sets a lease. A result can only
+complete the current in-flight attempt. Paused endpoints wait for resume; deleted
+or disabled endpoints are not sent to when claimed. Replay is not implemented.
