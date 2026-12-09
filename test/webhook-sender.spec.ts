@@ -71,6 +71,11 @@ describe('webhook sender', () => {
     await expect(sender.send(input)).resolves.toEqual({ statusCode: null, error: 'Webhook request failed' });
   });
 
+  it('returns a bounded diagnostic and Retry-After without buffering the full response', async () => {
+    server.once('request', (_req, res) => res.writeHead(429, { 'Retry-After': '7' }).end('x'.repeat(4000)));
+    await expect(sender.send(input)).resolves.toMatchObject({ statusCode: 429, retryAfterMs: 7000, responseSnippet: 'x'.repeat(2048) });
+  });
+
   it('bounds a receiver that never sends headers', async () => {
     const shortTimeout = new WebhookSender(validator, new ConfigService({ WEBHOOK_TIMEOUT_MS: 50 }));
     await expect(shortTimeout.send(input)).resolves.toEqual({ statusCode: null, error: 'Webhook timed out' });

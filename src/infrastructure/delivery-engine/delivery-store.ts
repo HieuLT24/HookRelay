@@ -99,7 +99,7 @@ export class DeliveryStore {
     });
   }
 
-  async finish(id: string, attemptNumber: number, result: { statusCode: number | null; error: string | null }): Promise<void> {
+  async finish(id: string, attemptNumber: number, result: { statusCode: number | null; error: string | null; retryAfterMs?: number; responseSnippet?: string }): Promise<void> {
     const { statusCode, error } = result;
     await this.prisma.$transaction(async (tx) => {
       // The attempt number fences an old worker whose claim has already been recovered.
@@ -115,14 +115,15 @@ export class DeliveryStore {
       const lastError = success ? null : error ?? 'http_error';
       const cycleAttempt = attemptNumber - current.cycleStart;
       const status = success ? 'SUCCEEDED' : cycleAttempt < this.maxAttempts ? 'RETRYING' : 'FAILED';
-      const delayMs = Math.min(3_600_000, 1_000 * 2 ** (cycleAttempt - 1));
+      const backoff = Math.min(3_600_000, 1_000 * 2 ** (cycleAttempt - 1));
+      const delayMs = Math.max(result.retryAfterMs ?? 0, Math.round(backoff * (0.8 + Math.random() * 0.4)));
       const durationMs = Math.min(2_147_483_647, Math.max(0, current.now.getTime() - current.startedAt.getTime()));
       await tx.delivery.update({ where: { id }, data: {
         status, lockedUntil: null, lastStatusCode: statusCode, lastError, succeededAt: success ? current.now : null,
         nextAttemptAt: status === 'RETRYING' ? new Date(current.now.getTime() + delayMs) : undefined,
         attempts: { update: {
           where: { deliveryId_attemptNumber: { deliveryId: id, attemptNumber } },
-          data: { statusCode, error: lastError, durationMs },
+          data: { statusCode, error: lastError, durationMs, responseSnippet: result.responseSnippet },
         } },
       } });
     });

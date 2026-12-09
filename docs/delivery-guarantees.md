@@ -17,7 +17,7 @@ recording success, so recovery can resend it.
 
 A 202 from the API does not mean the receiver has been contacted. A 2xx from
 the receiver completes the delivery. Any other status, timeout, validation or
-network failure is retried after 1s, 2s, 4s, etc., capped at one hour. The
+network failure uses exponential backoff starting at one second, with ?20% jitter on a base capped at one hour. A valid Retry-After (seconds or HTTP date, bounded to 24 hours) sets a minimum. The
 worker scans roughly once per second, so these are minimum delays.
 `WEBHOOK_MAX_RETRIES` is in addition to the first attempt (default: 8 retries).
 Exhausting the budget leaves a FAILED row, not a promise of eventual success.
@@ -25,4 +25,4 @@ Exhausting the budget leaves a FAILED row, not a promise of eventual success.
 If a worker exits before recording a result, the next claim after lease expiry
 marks that attempt `lease_expired`. The lease spans the configured HTTP deadline
 plus 30 seconds. Recovery consumes the same attempt budget and ignores results
-from workers whose attempts have already been replaced. There is no manual replay API.
+from workers whose attempts have already been replaced. Single and bulk replay keep the same webhook ID and preserve earlier attempts.

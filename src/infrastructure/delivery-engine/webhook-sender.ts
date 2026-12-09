@@ -14,8 +14,16 @@ interface Webhook {
 }
 
 interface SendResult {
+  retryAfterMs?: number;
+  responseSnippet?: string;
   statusCode: number | null;
   error: string | null;
+}
+
+function retryDelay(value?: string): number | undefined {
+  if (!value) return;
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  if (Number.isFinite(ms) && ms >= 0) return Math.min(ms, 86_400_000);
 }
 
 @Injectable()
@@ -39,6 +47,7 @@ export class WebhookSender {
       const signature = createHmac('sha256', input.signingSecret)
         .update(input.deliveryId + '.' + timestamp + '.').update(input.body).digest('hex');
       const transport = url.protocol === 'https:' ? https : http;
+      const details: Pick<SendResult, 'retryAfterMs' | 'responseSnippet'> = {};
       const statusCode = await new Promise<number>((resolve, reject) => {
         const request = transport.request(url, {
           method: 'POST',
@@ -57,9 +66,30 @@ export class WebhookSender {
             'X-Webhook-Signature': 'v1=' + signature,
           },
         }, (response) => {
-          // The status line is the receipt. Never follow redirects or buffer a body.
-          resolve(response.statusCode!);
-          response.destroy();
+          const status = response.statusCode!;
+          const delay = retryDelay(response.headers['retry-after']);
+          if (delay !== undefined) details.retryAfterMs = delay;
+          // A status is already a receipt. Only sample error responses for diagnostics.
+          if (status < 400) {
+            resolve(status);
+            response.destroy();
+            return;
+          }
+          const chunks: Buffer[] = [];
+          let size = 0;
+          const finish = () => {
+            if (size) details.responseSnippet = Buffer.concat(chunks).toString('utf8').replaceAll('\0', '');
+            resolve(status);
+          };
+          response.on('data', (chunk: Buffer) => {
+            const part = chunk.subarray(0, 2048 - size);
+            chunks.push(part);
+            size += part.length;
+            if (size >= 2048) { finish(); response.destroy(); }
+          });
+          response.once('end', finish);
+          response.once('error', finish);
+          response.once('close', finish);
         });
         request.once('upgrade', (response, socket) => {
           socket.destroy();
@@ -68,7 +98,7 @@ export class WebhookSender {
         request.once('error', reject);
         request.end(input.body);
       });
-      return { statusCode, error: statusCode >= 200 && statusCode < 300 ? null : 'Receiver returned HTTP ' + statusCode };
+      return { ...details, statusCode, error: statusCode >= 200 && statusCode < 300 ? null : 'Receiver returned HTTP ' + statusCode };
     } catch {
       return { statusCode: null, error: signal.aborted ? 'Webhook timed out' : 'Webhook request failed' };
     }
