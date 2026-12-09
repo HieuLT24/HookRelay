@@ -40,6 +40,8 @@ model ApiKey {
   name      String?
   prefix    String
   keyHash   String    @map("key_hash")
+  rateWindow DateTime? @map("rate_window")
+  rateCount Int @default(0) @map("rate_count")
   revokedAt DateTime? @map("revoked_at")
   createdAt DateTime  @default(now()) @map("created_at")
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -58,6 +60,10 @@ model Endpoint {
   signingSecret       String         @map("signing_secret")
   status              EndpointStatus @default(ACTIVE)
   deletedAt           DateTime?      @map("deleted_at")
+  previousSecret      String?        @map("previous_secret")
+  previousUntil       DateTime?      @map("previous_until")
+  nextProbeAt         DateTime?      @map("next_probe_at")
+  nextSendAt          DateTime?      @map("next_send_at")
   consecutiveFailures Int            @default(0) @map("consecutive_failures")
   pausedAt            DateTime?      @map("paused_at")
   createdAt           DateTime       @default(now()) @map("created_at")
