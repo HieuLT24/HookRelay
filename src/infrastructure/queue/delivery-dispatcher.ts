@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { randomUUID } from 'node:crypto';
 import { Queue, Worker } from 'bullmq';
 import { DeliveryStore } from '../delivery-engine/delivery-store';
 import { WebhookSender } from '../delivery-engine/webhook-sender';
@@ -16,6 +17,7 @@ export class DeliveryDispatcher implements OnModuleDestroy {
   private timer?: NodeJS.Timeout;
   private sweep?: Promise<void>;
   private stopping = false;
+  private probe?: Promise<void>;
 
   constructor(
     @Inject(ConfigService) private readonly config: ConfigService,
@@ -65,10 +67,23 @@ export class DeliveryDispatcher implements OnModuleDestroy {
     if (this.stopping || !this.worker?.isRunning()) return;
     const redis = await queue.getBackend().client;
     await redis.set(heartbeatKey(queue.opts.prefix), String(Date.now()), { EX: 15 });
+    if (!this.probe) {
+      this.probe = this.probeEndpoint().catch(() => this.logger.warn('Endpoint probe failed'))
+        .finally(() => { this.probe = undefined; });
+    }
     if (!ids.length) return;
     await queue.addBulk(ids.map(deliveryId => ({
       name: 'deliver', data: { deliveryId }, opts: { jobId: deliveryId },
     })));
+  }
+
+  private async probeEndpoint() {
+    const probe = await this.store.claimProbe();
+    if (!probe || this.stopping) return;
+    const deliveryId = randomUUID();
+    const result = await this.sender.send({ ...probe, deliveryId,
+      body: JSON.stringify({ id: deliveryId, type: 'hookrelay.probe', createdAt: new Date(), payload: {} }) });
+    if (!result.error) await this.store.resumeProbe(probe.id, probe.url, probe.lease);
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -77,5 +92,6 @@ export class DeliveryDispatcher implements OnModuleDestroy {
     await this.queue?.close();
     await this.sweep;
     await this.worker?.close();
+    await this.probe;
   }
 }

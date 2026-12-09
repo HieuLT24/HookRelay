@@ -48,7 +48,7 @@ export class EventsService {
           data: { userId, type: dto.type, payload: dto.payload as Prisma.InputJsonObject, idempotencyKey, requestHash: hash },
         });
         const endpoints = await tx.endpoint.findMany({
-          where: { userId, deletedAt: null, status: 'ACTIVE', eventTypes: { hasSome: [dto.type, '*'] } },
+          where: { userId, deletedAt: null, OR: [{ status: 'ACTIVE' }, { status: 'PAUSED', nextProbeAt: { not: null } }], eventTypes: { hasSome: [dto.type, '*'] } },
           select: { id: true },
         });
         if (endpoints.length) {

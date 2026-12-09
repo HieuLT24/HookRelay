@@ -33,6 +33,7 @@ export class DeliveryStore {
   private readonly leaseMs: number;
   private readonly concurrency: number;
   private readonly perSecond: number;
+  private readonly breakerFailures: number;
 
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
@@ -41,6 +42,7 @@ export class DeliveryStore {
     this.maxAttempts = 1 + Number(config.getOrThrow('WEBHOOK_MAX_RETRIES'));
     this.concurrency = Number(config.get('ENDPOINT_CONCURRENCY') ?? 0);
     this.perSecond = Number(config.get('ENDPOINT_PER_SECOND') ?? 0);
+    this.breakerFailures = Number(config.get('BREAKER_FAILURES') ?? 0);
     // Leave time after the bounded send to persist its result.
     this.leaseMs = Number(config.getOrThrow('WEBHOOK_TIMEOUT_MS')) + 30_000;
   }
@@ -124,6 +126,24 @@ export class DeliveryStore {
     });
   }
 
+  async claimProbe() {
+    const [probe] = await this.prisma.$queryRaw<{
+      id: string; url: string; signingSecret: string; previousSecret: string | null; lease: Date;
+    }[]>`
+      UPDATE endpoints SET next_probe_at = ${dbNow} + ${this.leaseMs + 60000} * interval '1 millisecond'
+      WHERE id = (SELECT id FROM endpoints WHERE status = 'PAUSED' AND deleted_at IS NULL AND next_probe_at <= ${dbNow}
+        ORDER BY next_probe_at LIMIT 1 FOR UPDATE SKIP LOCKED)
+      RETURNING id, url, signing_secret AS "signingSecret", next_probe_at AS lease,
+        CASE WHEN previous_until > ${dbNow} THEN previous_secret END AS "previousSecret"
+    `;
+    return probe;
+  }
+
+  async resumeProbe(id: string, url: string, lease: Date) {
+    await this.prisma.endpoint.updateMany({ where: { id, url, deletedAt: null, status: 'PAUSED', nextProbeAt: lease },
+      data: { status: 'ACTIVE', consecutiveFailures: 0, nextProbeAt: null, pausedAt: null } });
+  }
+
   async finish(id: string, attemptNumber: number, result: { statusCode: number | null; error: string | null; retryAfterMs?: number; responseSnippet?: string }): Promise<void> {
     const { statusCode, error } = result;
     await this.prisma.$transaction(async (tx) => {
@@ -137,6 +157,15 @@ export class DeliveryStore {
       if (!current) return;
 
       const success = error === null && statusCode !== null && statusCode >= 200 && statusCode < 300;
+      if (this.breakerFailures) {
+        if (success) await tx.endpoint.updateMany({ where: { id: current.endpointId, status: 'ACTIVE' }, data: { consecutiveFailures: 0 } });
+        else await tx.$executeRaw`
+          UPDATE endpoints SET consecutive_failures = consecutive_failures + 1,
+            status = CASE WHEN consecutive_failures + 1 >= ${this.breakerFailures} THEN 'PAUSED'::"EndpointStatus" ELSE status END,
+            next_probe_at = CASE WHEN consecutive_failures + 1 >= ${this.breakerFailures} THEN ${dbNow} + interval '1 minute' END
+          WHERE id = ${current.endpointId}::uuid AND status = 'ACTIVE' AND deleted_at IS NULL
+        `;
+      }
       const lastError = success ? null : error ?? 'http_error';
       const cycleAttempt = attemptNumber - current.cycleStart;
       const status = success ? 'SUCCEEDED' : cycleAttempt < this.maxAttempts ? 'RETRYING' : 'FAILED';

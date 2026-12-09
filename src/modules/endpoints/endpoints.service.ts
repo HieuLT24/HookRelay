@@ -37,7 +37,7 @@ export class EndpointsService {
   async update(userId: string, id: string, dto: UpdateEndpointDto) {
     await this.detail(userId, id);
     const url = dto.url === undefined ? undefined : (await this.urls.validate(dto.url)).url;
-    const result = await this.prisma.endpoint.updateMany({ where: { id, userId, deletedAt: null }, data: { ...dto, url } });
+    const result = await this.prisma.endpoint.updateMany({ where: { id, userId, deletedAt: null }, data: { ...dto, url, ...(dto.status ? { nextProbeAt: null, pausedAt: null, consecutiveFailures: 0 } : {}) } });
     if (!result.count) throw new NotFoundException('Endpoint not found');
     return this.detail(userId, id);
   }
