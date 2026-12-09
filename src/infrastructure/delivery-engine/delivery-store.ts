@@ -13,6 +13,7 @@ interface Candidate {
   id: string;
   status: DeliveryStatus;
   attemptCount: number;
+  cycleStart: number;
   eventId: string;
   type: string;
   payload: Prisma.JsonValue;
@@ -52,7 +53,7 @@ export class DeliveryStore {
     return this.prisma.$transaction(async (tx) => {
       // Duplicate queue jobs may race. Lock only this delivery, never across HTTP I/O.
       const [row] = await tx.$queryRaw<Candidate[]>`
-        SELECT d.id, d.status, d.attempt_count AS "attemptCount", ev.id AS "eventId",
+        SELECT d.id, d.status, d.attempt_count AS "attemptCount", d.cycle_start AS "cycleStart", ev.id AS "eventId",
                ev.type, ev.payload, ev.created_at AS "createdAt", e.id AS "endpointId",
                e.status AS "endpointStatus", e.url, e.signing_secret AS "signingSecret",
                (e.deleted_at IS NOT NULL OR e.status = 'DISABLED' OR e.user_id <> ev.user_id) AS unavailable,
@@ -69,7 +70,7 @@ export class DeliveryStore {
           data: { error: 'lease_expired' },
         });
       }
-      if (row.unavailable || row.attemptCount >= this.maxAttempts) {
+      if (row.unavailable || row.attemptCount - row.cycleStart >= this.maxAttempts) {
         const lastError = row.unavailable ? 'endpoint_unavailable'
           : row.status === 'IN_FLIGHT' ? 'lease_expired' : 'attempts_exhausted';
         await tx.delivery.update({
@@ -102,8 +103,8 @@ export class DeliveryStore {
     const { statusCode, error } = result;
     await this.prisma.$transaction(async (tx) => {
       // The attempt number fences an old worker whose claim has already been recovered.
-      const [current] = await tx.$queryRaw<{ now: Date; startedAt: Date }[]>`
-        SELECT ${dbNow} AS now, a.started_at AS "startedAt" FROM deliveries d
+      const [current] = await tx.$queryRaw<{ now: Date; startedAt: Date; cycleStart: number }[]>`
+        SELECT ${dbNow} AS now, a.started_at AS "startedAt", d.cycle_start AS "cycleStart" FROM deliveries d
         JOIN delivery_attempts a ON a.delivery_id = d.id AND a.attempt_number = d.attempt_count
         WHERE d.id = ${id}::uuid AND d.status = 'IN_FLIGHT' AND d.attempt_count = ${attemptNumber}
         FOR UPDATE OF d
@@ -112,8 +113,9 @@ export class DeliveryStore {
 
       const success = error === null && statusCode !== null && statusCode >= 200 && statusCode < 300;
       const lastError = success ? null : error ?? 'http_error';
-      const status = success ? 'SUCCEEDED' : attemptNumber < this.maxAttempts ? 'RETRYING' : 'FAILED';
-      const delayMs = Math.min(3_600_000, 1_000 * 2 ** (attemptNumber - 1));
+      const cycleAttempt = attemptNumber - current.cycleStart;
+      const status = success ? 'SUCCEEDED' : cycleAttempt < this.maxAttempts ? 'RETRYING' : 'FAILED';
+      const delayMs = Math.min(3_600_000, 1_000 * 2 ** (cycleAttempt - 1));
       const durationMs = Math.min(2_147_483_647, Math.max(0, current.now.getTime() - current.startedAt.getTime()));
       await tx.delivery.update({ where: { id }, data: {
         status, lockedUntil: null, lastStatusCode: statusCode, lastError, succeededAt: success ? current.now : null,

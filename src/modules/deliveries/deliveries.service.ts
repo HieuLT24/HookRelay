@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ListDeliveriesDto } from './deliveries.dto';
@@ -44,6 +44,22 @@ export class DeliveriesService {
       this.prisma.delivery.count({ where }),
     ], { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead });
     return { items: rows.map(summary), total, page, limit };
+  }
+
+  async replay(userId: string, id: string) {
+    const changed = await this.prisma.$executeRaw`
+      UPDATE deliveries d SET status = 'PENDING', cycle_start = attempt_count,
+        next_attempt_at = (now() AT TIME ZONE 'UTC'), locked_until = NULL, last_error = NULL, last_status_code = NULL
+      FROM events ev, endpoints ep WHERE d.id = ${id}::uuid AND d.status = 'FAILED'
+        AND ev.id = d.event_id AND ep.id = d.endpoint_id AND ep.user_id = ev.user_id
+        AND ev.user_id = ${userId}::uuid AND ep.status = 'ACTIVE' AND ep.deleted_at IS NULL
+    `;
+    if (!changed) {
+      const exists = await this.prisma.delivery.count({ where: { ...ownedBy(userId), id } });
+      if (!exists) throw new NotFoundException('Delivery not found');
+      throw new ConflictException('Replay requires a failed delivery and an active endpoint');
+    }
+    return { deliveryId: id };
   }
 
   async detail(userId: string, id: string) {

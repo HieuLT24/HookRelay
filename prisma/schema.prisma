@@ -91,6 +91,7 @@ model Delivery {
   eventId        String            @map("event_id") @db.Uuid
   endpointId     String            @map("endpoint_id") @db.Uuid
   status         DeliveryStatus    @default(PENDING)
+  cycleStart     Int               @default(0) @map("cycle_start")
   attemptCount   Int               @default(0) @map("attempt_count")
   nextAttemptAt  DateTime          @default(now()) @map("next_attempt_at")
   lockedUntil    DateTime?         @map("locked_until")

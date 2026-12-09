@@ -1,4 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
+import { Controller, Get, HttpCode, Post, Param, ParseUUIDPipe, Query, Req, UseGuards } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiBearerAuth, ApiNotFoundResponse, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { Request } from 'express';
 import { AuthenticatedUser } from '../auth/auth.types';
@@ -20,6 +20,12 @@ export class DeliveriesController {
   @Get()
   list(@Req() req: DashboardRequest, @Query() filters: ListDeliveriesDto) {
     return this.deliveries.list(req.user.id, filters);
+  }
+
+  @Post(':id/replay')
+  @HttpCode(202)
+  replay(@Req() req: DashboardRequest, @Param('id', ParseUUIDPipe) id: string) {
+    return this.deliveries.replay(req.user.id, id);
   }
 
   @Get(':id')

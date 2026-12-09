@@ -13,7 +13,18 @@ function Status({ value }) {
   return <span className={`console-badge delivery-status ${value.toLowerCase()}`}>{value.replace('_', ' ')}</span>;
 }
 
-function DeliveryDetail({ delivery }) {
+function DeliveryDetail({ delivery, auth, reload }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function replay() {
+    setBusy(true);
+    setError('');
+    try {
+      await apiRequest('/deliveries/' + delivery.id + '/replay', { ...auth, method: 'POST' });
+      reload();
+    } catch (failure) { setError(failure.message); }
+    finally { setBusy(false); }
+  }
   return <>
     <div className="console-toolbar"><h2>Delivery details</h2><Status value={delivery.status} /></div>
     <dl className="account-fields">
@@ -23,6 +34,8 @@ function DeliveryDetail({ delivery }) {
       {delivery.nextAttemptAt && <div><dt>Next retry</dt><dd><Timestamp value={delivery.nextAttemptAt} /></dd></div>}
       {delivery.lastError && <div><dt>Last error</dt><dd>{delivery.lastError}</dd></div>}
     </dl>
+    {delivery.status === 'FAILED' && <button className="console-button is-primary" type="button" disabled={busy} onClick={replay}>{busy ? 'Queuing?' : 'Replay delivery'}</button>}
+    {error && <p role="alert">{error}</p>}
     <h3>Attempt history</h3>
     {delivery.attempts.length === 0 ? <p>No attempts recorded.</p> : <div className="console-table-wrap">
       <table className="console-table" aria-label="Attempt history">
@@ -112,7 +125,7 @@ export default function DeliveryHistory({ auth }) {
     </form>}
     {!current && <p role="status">{selectedId ? 'Loading delivery details…' : 'Loading deliveries…'}</p>}
     {current?.error && <p className="console-message error" role="alert">{current.error}</p>}
-    {data && selectedId && <DeliveryDetail delivery={data} />}
+    {data && selectedId && <DeliveryDetail key={data.id} delivery={data} auth={auth} reload={() => setRevision(r => r + 1)} />}
     {data && !selectedId && <>
       {data.items.length ? <div className="console-table-wrap"><table className="console-table delivery-table" aria-label="Deliveries">
         <thead><tr><th scope="col">Event / endpoint</th><th scope="col">Status</th><th scope="col">Attempts</th><th scope="col">Created</th></tr></thead>

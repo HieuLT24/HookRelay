@@ -55,4 +55,4 @@ stateDiagram-v2
 
 An atomic claim creates a numbered attempt and sets a lease. A result can only
 complete the current in-flight attempt. Paused endpoints wait for resume; deleted
-or disabled endpoints are not sent to when claimed. Replay is not implemented.
+or disabled endpoints are not sent to when claimed. Manual replay reopens FAILED rows on active endpoints; cycle_start resets the retry budget without resetting attempt numbers.
