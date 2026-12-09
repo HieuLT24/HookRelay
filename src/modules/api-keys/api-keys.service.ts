@@ -1,5 +1,6 @@
-import { ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConflictException, HttpException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
+import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
 import { CreateApiKeyDto } from './api-keys.dto';
 
@@ -7,7 +8,7 @@ const metadata = { id: true, name: true, prefix: true, revokedAt: true, createdA
 
 @Injectable()
 export class ApiKeysService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly config: ConfigService) {}
 
   async create(userId: string, dto: CreateApiKeyDto) {
     const key = `hr_live_${randomBytes(32).toString('hex')}`;
@@ -39,6 +40,16 @@ export class ApiKeysService {
       where: { keyHash: this.hash(key), revokedAt: null }, select: { id: true, userId: true },
     });
     if (!record) throw new UnauthorizedException('Invalid API key');
+    const limit = this.config.get<number>('INGEST_PER_SECOND') ?? 0;
+    if (limit) {
+      const admitted = await this.prisma.$executeRaw`
+        UPDATE api_keys SET rate_window = date_trunc('second', now() AT TIME ZONE 'UTC'),
+          rate_count = CASE WHEN rate_window = date_trunc('second', now() AT TIME ZONE 'UTC') THEN rate_count + 1 ELSE 1 END
+        WHERE id = ${record.id}::uuid AND revoked_at IS NULL AND
+          (rate_window IS DISTINCT FROM date_trunc('second', now() AT TIME ZONE 'UTC') OR rate_count < ${limit})
+      `;
+      if (!admitted) throw new HttpException('Producer rate limit exceeded', 429);
+    }
     return { id: record.userId, apiKeyId: record.id };
   }
 

@@ -21,6 +21,11 @@ export function validateEnvironment(env: Record<string, unknown>): Record<string
     if (!Number.isInteger(value) || value < 1 || value > maximum) throw new Error(`${name} is invalid`);
     result[name] = value;
   }
+  for (const name of ['INGEST_PER_SECOND', 'ENDPOINT_PER_SECOND', 'ENDPOINT_CONCURRENCY', 'BREAKER_FAILURES']) {
+    const value = Number(env[name] ?? 0);
+    if (!Number.isInteger(value) || value < 0 || value > 100000) throw new Error(`${name} is invalid`);
+    result[name] = value;
+  }
   const allowHttp = env.ALLOW_INSECURE_HTTP_ENDPOINTS ?? 'false';
   if (allowHttp !== 'true' && allowHttp !== 'false') throw new Error('ALLOW_INSECURE_HTTP_ENDPOINTS must be true or false');
   if (allowHttp === 'true' && env.NODE_ENV !== 'development' && env.NODE_ENV !== 'test') {
