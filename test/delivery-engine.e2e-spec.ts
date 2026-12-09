@@ -6,6 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { DeliveryEngineModule } from '../src/infrastructure/delivery-engine/delivery-engine.module';
+import { DeliveriesService } from '../src/modules/deliveries/deliveries.service';
 import { DeliveryStore } from '../src/infrastructure/delivery-engine/delivery-store';
 import { DeliveryDispatcher } from '../src/infrastructure/queue/delivery-dispatcher';
 import { EndpointUrlValidationService } from '../src/modules/endpoints/endpoint-url-validation.service';
@@ -98,6 +99,45 @@ describe('Durable delivery engine', () => {
     expect(await store.claim(id)).toBeNull();
   });
 
+  it('starts a fresh retry budget on replay, keeps history and respects the receiver delay', async () => {
+    const { id } = await createDelivery();
+    await prisma.delivery.update({ where: {id}, data: {cycleStart: 9, attemptCount: 9} });
+    expect(await store.claim(id)).toMatchObject({ attemptNumber: 10 });
+    const start = Date.now();
+    await store.finish(id, 10, { statusCode: 429, error: 'busy', retryAfterMs: 7000, responseSnippet: 'later' });
+    const result = await readDelivery(id);
+    expect(result.status).toBe('RETRYING');
+    expect(+result.nextAttemptAt).toBeGreaterThanOrEqual(start + 6900);
+    expect(result.attempts[0].responseSnippet).toBe('later');
+  });
+
+  it('spaces sends to a rate-limited receiver without consuming an attempt', async () => {
+    const limited = new DeliveryStore(prisma, new ConfigService({ WEBHOOK_TIMEOUT_MS: 1000, WEBHOOK_MAX_RETRIES: 1, ENDPOINT_PER_SECOND: 1 }));
+    const a = await createDelivery();
+    const b = await createDelivery();
+    expect(await limited.claim(a.id)).toBeTruthy();
+    expect(await limited.claim(b.id)).toBeNull();
+    expect((await readDelivery(b.id)).attemptCount).toBe(0);
+    await prisma.endpoint.update({ where: {id: endpointId}, data: {nextSendAt: new Date(0)} });
+    expect(await limited.claim(b.id)).toBeTruthy();
+  });
+
+  it('limits concurrent sends and resumes a tripped breaker only after a successful probe', async () => {
+    const guarded = new DeliveryStore(prisma, new ConfigService({ WEBHOOK_TIMEOUT_MS: 1000, WEBHOOK_MAX_RETRIES: 2,
+      ENDPOINT_CONCURRENCY: 1, BREAKER_FAILURES: 1 }));
+    const a = await createDelivery();
+    const b = await createDelivery();
+    expect(await guarded.claim(a.id)).toBeTruthy();
+    expect(await guarded.claim(b.id)).toBeNull();
+    await guarded.finish(a.id, 1, { statusCode: 503, error: 'unavailable' });
+    expect(await guarded.claim(b.id)).toBeNull();
+    await prisma.endpoint.update({ where: {id: endpointId}, data: {nextProbeAt: new Date(0)} });
+    const probe = await guarded.claimProbe();
+    expect(probe.id).toBe(endpointId);
+    await guarded.resumeProbe(endpointId, probe.url, probe.lease);
+    expect(await guarded.claim(b.id)).toBeTruthy();
+  });
+
   it('does not create a third attempt when the last lease expires', async () => {
     const { id } = await createDelivery();
     await store.claim(id);
@@ -139,6 +179,8 @@ describe('Durable delivery engine', () => {
         response.writeHead(received.length === 1 ? 503 : 204).end();
       });
     });
+    let port: number;
+    const allowed = new Set([id]);
     const redisUrl = new URL(process.env.REDIS_URL!);
     redisUrl.pathname = '/15'; // Dedicated worker test queue, independent of the baseline Redis DB.
     const worker = await Test.createTestingModule({ imports: [DeliveryEngineModule] })
@@ -147,15 +189,16 @@ describe('Durable delivery engine', () => {
       // Only this test may connect to loopback. Keep production validation rules intact.
       .overrideProvider(EndpointUrlValidationService)
       .useValue({ validate: () => ({
-        url: `http://receiver.invalid:${(receiver.address() as AddressInfo).port}/hook`,
+        url: `http://receiver.invalid:${port}/hook`,
         addresses: [{ address: '127.0.0.1', family: 4 }],
       }) })
       .compile();
     try {
       await new Promise<void>((resolve) => receiver.listen(0, '127.0.0.1', resolve));
+      port = (receiver.address() as AddressInfo).port;
       const workerStore = worker.get(DeliveryStore);
       const dueIds = workerStore.dueIds.bind(workerStore);
-      jest.spyOn(workerStore, 'dueIds').mockImplementation(async () => (await dueIds()).filter((due) => due === id));
+      jest.spyOn(workerStore, 'dueIds').mockImplementation(async () => (await dueIds()).filter((due) => allowed.has(due)));
       await worker.init();
       worker.get(DeliveryDispatcher).start();
       const deadline = Date.now() + 12_000;
@@ -173,6 +216,24 @@ describe('Durable delivery engine', () => {
           .update(id + '.' + request.timestamp + '.' + request.body).digest('hex'));
       }
       expect(received[1].body).toBe(received[0].body);
+
+      // A real connection refusal exhausts this delivery; manual replay after
+      // restart must keep the two failures and append the successful third attempt.
+      await new Promise<void>(resolve => receiver.close(() => resolve()));
+      const offline = await createDelivery();
+      allowed.add(offline.id);
+      async function waitFor(status: string) {
+        const timeout = Date.now() + 12000;
+        let row = await readDelivery(offline.id);
+        while (row.status !== status && Date.now() < timeout) { await delay(100); row = await readDelivery(offline.id); }
+        expect(row.status).toBe(status);
+        return row;
+      }
+      expect((await waitFor('FAILED')).attemptCount).toBe(2);
+      await new Promise<void>(resolve => receiver.listen(port, '127.0.0.1', resolve));
+      await new DeliveriesService(prisma).replay(userId, offline.id);
+      const recovered = await waitFor('SUCCEEDED');
+      expect(recovered.attempts.map(attempt => attempt.statusCode)).toEqual([null, null, 204]);
     } finally {
       await worker.close();
       await new Promise<void>((resolve) => receiver.close(() => resolve()));

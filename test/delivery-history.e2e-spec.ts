@@ -4,6 +4,8 @@ import { INestApplication } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
+import { ConfigService } from '@nestjs/config';
+import { ApiKeysService } from '../src/modules/api-keys/api-keys.service';
 import { AppModule } from '../src/app.module';
 import { setupApi } from '../src/common/setup-api';
 import { PrismaService } from '../src/prisma/prisma.service';
@@ -76,6 +78,62 @@ describe('Delivery history API', () => {
     } finally {
       await app?.close();
     }
+  });
+
+  it('lists events, returns fan-out, hides foreign events and reports infrastructure health', async () => {
+    const history = request(app.getHttpServer());
+    await history.get('/api/v1/events').expect(401);
+    const list = await history.get('/api/v1/events').query({ type: 'order.paid', limit: 1 })
+      .set('Authorization', 'Bearer ' + token).expect(200);
+    expect(list.body).toMatchObject({ total: 2, page: 1 });
+    const detail = await history.get('/api/v1/events/' + eventId).set('Authorization', 'Bearer ' + token).expect(200);
+    expect(detail.body.deliveries).toHaveLength(2);
+    const other = await prisma.event.findFirstOrThrow({ where: { userId: stranger } });
+    await history.get('/api/v1/events/' + other.id).set('Authorization', 'Bearer ' + token).expect(404);
+    await history.get('/api/v1/health').expect(200, { database: true, redis: true });
+  });
+
+  it('atomically replays only failed tenant deliveries without deleting attempts', async () => {
+    const clone = await prisma.event.create({ data: { userId: owner, type: 'replay.test', payload: {} } });
+    const failed = await prisma.delivery.create({ data: { eventId: clone.id, endpointId: activeEndpoint, status: 'FAILED',
+      attemptCount: 9, attempts: { create: { attemptNumber: 9, statusCode: 500 } } } });
+    const replay = () => request(app.getHttpServer()).post('/api/v1/deliveries/' + failed.id + '/replay');
+    try {
+      await replay().expect(401);
+      await replay().set('Authorization', 'Bearer ' + await app.get(JwtService).signAsync({ sub: stranger })).expect(404);
+      const results = await Promise.all([replay(), replay()].map(r => r.set('Authorization', 'Bearer ' + token)));
+      expect(results.map(r => r.status).sort()).toEqual([202, 409]);
+      const saved = await prisma.delivery.findUniqueOrThrow({ where: { id: failed.id }, include: { attempts: true } });
+      expect(saved).toMatchObject({ status: 'PENDING', cycleStart: 9, attemptCount: 9, attempts: [{ statusCode: 500 }] });
+    } finally { await prisma.event.delete({ where: { id: clone.id } }); }
+  });
+
+  it('limits a producer key independently without depending on Redis', async () => {
+    const keys = new ApiKeysService(prisma, new ConfigService({ INGEST_PER_SECOND: 1 }));
+    const firstKey = await keys.create(owner, {});
+    const secondKey = await keys.create(owner, {});
+    // A burst can cross a second boundary, but cannot all be admitted.
+    const burst = await Promise.allSettled(Array.from({length: 8}, () => keys.authenticate(firstKey.key)));
+    expect(burst.some(r => r.status === 'fulfilled')).toBe(true);
+    expect(burst.some(r => r.status === 'rejected' && r.reason.getStatus() === 429)).toBe(true);
+    expect((await keys.authenticate(secondKey.key)).id).toBe(owner);
+  });
+
+  it('rotates a secret with a grace period and scopes bulk replay to one endpoint', async () => {
+    const api = request(app.getHttpServer());
+    const endpoint = await prisma.endpoint.create({data: {userId: owner, url: 'https://example.org/hook', eventTypes: ['*'], signingSecret: secret}});
+    const rotate = () => api.post('/api/v1/endpoints/' + endpoint.id + '/rotate-secret').set('Authorization', 'Bearer ' + token);
+    const rotated = await rotate().expect(200);
+    expect(rotated.body.signingSecret).not.toBe(secret);
+    const stored = await prisma.endpoint.findUniqueOrThrow({where: {id: endpoint.id}});
+    expect(stored.previousSecret).toBe(secret);
+    await rotate().expect(409);
+    const failed = await prisma.delivery.create({data: {eventId, endpointId: endpoint.id, status: 'FAILED', attemptCount: 1}});
+    try {
+      const bulk = () => api.post('/api/v1/endpoints/' + endpoint.id + '/replay-failed').set('Authorization', 'Bearer ' + token);
+      await bulk().expect(202, {queued: 1});
+      await bulk().expect(202, {queued: 0});
+    } finally { await prisma.delivery.delete({where: {id: failed.id}}); }
   });
 
   it('requires a JWT and does not reveal another tenant’s records', async () => {
