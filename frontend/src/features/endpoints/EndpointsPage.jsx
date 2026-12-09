@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, updateEndpoint } from './endpointsApi.js';
+import { createEndpoint, deleteEndpoint, getEndpoint, listEndpoints, replayFailed, rotateSecret, updateEndpoint } from './endpointsApi.js';
 import { buildEndpointBody } from './endpointForm.js';
 
 const emptyEndpoint = { url: '', description: '', eventTypes: '', status: 'ACTIVE' };
@@ -18,7 +18,8 @@ export default function EndpointsPage({ auth }) {
   const [deleting, setDeleting] = useState(false);
   const [actionError, setActionError] = useState('');
   const [success, setSuccess] = useState('');
-  const busy = loading || Boolean(detailLoadingId) || saving || deleting;
+  const [maintenance, setMaintenance] = useState('');
+  const busy = loading || Boolean(detailLoadingId) || saving || deleting || Boolean(maintenance);
 
   const loadEndpoints = useCallback(async (signal) => {
     setLoading(true);
@@ -111,6 +112,25 @@ export default function EndpointsPage({ auth }) {
     await loadEndpoints();
   }
 
+  async function maintainEndpoint(action) {
+    if (busy) return;
+    setMaintenance(action);
+    setActionError('');
+    setSuccess('');
+    try {
+      if (action === 'rotate') {
+        const result = await rotateSecret(editor.id, auth);
+        setEditor(current => ({...current, signingSecret: result.signingSecret}));
+        setShowSecret(false);
+        setSuccess('Secret rotated. Update the receiver before ' + new Date(result.previousValidUntil).toLocaleString() + '.');
+      } else {
+        const result = await replayFailed(editor.id, auth);
+        setSuccess(result.queued + ' failed deliveries queued for replay.');
+      }
+    } catch (error) { setActionError(error.message); }
+    finally { setMaintenance(''); }
+  }
+
   function confirmDelete(endpoint) {
     closeEditor();
     setDeleteTarget(endpoint);
@@ -197,6 +217,10 @@ export default function EndpointsPage({ auth }) {
               <button className="console-button" type="button" aria-pressed={showSecret} disabled={busy} onClick={() => setShowSecret((shown) => !shown)}>
                 {showSecret ? 'Hide signing secret' : 'Reveal signing secret'}
               </button>
+              <div className="console-actions">
+                <button type="button" className="console-button" disabled={busy} onClick={() => maintainEndpoint('rotate')}>Rotate signing secret</button>
+                <button type="button" className="console-button" disabled={busy || editor.original.status !== 'ACTIVE'} onClick={() => maintainEndpoint('replay')}>Replay failed deliveries</button>
+              </div>
               <p>Created <time dateTime={editor.createdAt}>{new Date(editor.createdAt).toLocaleString()}</time>. Updated <time dateTime={editor.updatedAt}>{new Date(editor.updatedAt).toLocaleString()}</time>.</p>
             </div>
           )}
