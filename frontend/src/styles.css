@@ -53,6 +53,12 @@ h1 { max-width: 570px; margin-bottom: 24px; font-size: clamp(54px, 7vw, 104px); 
 
 .form-panel { display: grid; place-items: center; padding: 48px clamp(28px, 7vw, 110px); background: var(--paper); color: var(--ink); }
 .form-wrap, .signed-in { width: min(100%, 390px); }
+.auth-fields { display: grid; gap: 10px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.session-screen { display: grid; place-items: center; min-height: 100vh; padding: 28px; background: var(--paper); color: var(--ink); }
+.session-screen section { width: min(100%, 480px); }
+.session-screen h1 { font-size: 42px; letter-spacing: -.06em; }
+.session-screen p { font-size: 14px; line-height: 1.7; }
+.session-screen button { margin: 10px 10px 0 0; padding: 12px 16px; border: 1px solid var(--ink); background: var(--ink); color: var(--paper); font: inherit; font-size: 12px; }
 .form-heading h2, .signed-in h2 { margin-bottom: 14px; font-size: clamp(32px, 4vw, 45px); line-height: 1; letter-spacing: -.07em; }
 .form-heading .eyebrow, .signed-in .eyebrow { color: #d35f4e; }
 .form-intro { color: #627773; font-size: 14px; line-height: 1.6; }

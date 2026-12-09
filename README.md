@@ -81,7 +81,10 @@ Unit tests supplement DNS/IP edge cases; send-time pinning awaits the delivery e
 
 ## Frontend
 
-The React/Vite auth frontend lives in [`frontend/`](./frontend).
+The React/Vite console lives in [`frontend/`](./frontend). It connects JWT accounts,
+endpoint CRUD, API-key creation/revocation and producer-authenticated event ingestion.
+Delivery history/replay and settings remain unavailable until their backend APIs
+exist; no demo records or delivery success metrics are presented as live data.
 
 ```bash
 cd frontend
@@ -91,6 +94,9 @@ npm run dev
 
 It expects the API at `http://localhost:3000/api/v1` by default. Override it
 with `frontend/.env` and `VITE_API_URL` when needed.
+
+See the [frontend guide](./frontend/README.md) for connected routes, authentication
+behavior and frontend checks.
 
 See [architecture](./docs/architecture.md), [security](./docs/security.md) and
 [delivery guarantees](./docs/delivery-guarantees.md) for implemented behavior and
