@@ -4,6 +4,7 @@ import { Queue, Worker } from 'bullmq';
 import { DeliveryStore } from '../delivery-engine/delivery-store';
 import { WebhookSender } from '../delivery-engine/webhook-sender';
 
+export function heartbeatKey(prefix = 'bull') { return prefix + ':hookrelay:worker:heartbeat'; }
 const queueName = 'hookrelay-deliveries';
 type DeliveryJob = { deliveryId: string };
 
@@ -25,8 +26,9 @@ export class DeliveryDispatcher implements OnModuleDestroy {
   start(): void {
     if (this.worker) return;
     const url = this.config.getOrThrow<string>('REDIS_URL');
+    const prefix = this.config.get<string>('QUEUE_PREFIX') ?? 'bull';
     const queue = new Queue<DeliveryJob>(queueName, {
-      connection: { url, maxRetriesPerRequest: 1 },
+      prefix, connection: { url, maxRetriesPerRequest: 1 },
       defaultJobOptions: { removeOnComplete: true, removeOnFail: true },
     });
     this.queue = queue;
@@ -39,7 +41,7 @@ export class DeliveryDispatcher implements OnModuleDestroy {
       await this.store.finish(id, attemptNumber, result);
       this.logger.log({ message: 'Processed delivery attempt', deliveryId: id, eventId, endpointId, attemptNumber,
         statusCode: result.statusCode });
-    }, { connection: { url }, concurrency: 8, autorun: false });
+    }, { prefix, connection: { url }, concurrency: 8, autorun: false });
     this.worker = worker;
     worker.on('error', () => this.logger.warn('Delivery worker connection error'));
     worker.on('failed', job => this.logger.warn({ message: 'Delivery job failed', deliveryId: job?.id }));
@@ -60,7 +62,10 @@ export class DeliveryDispatcher implements OnModuleDestroy {
 
   private async enqueueDue(queue: Queue<DeliveryJob>): Promise<void> {
     const ids = await this.store.dueIds();
-    if (!ids.length || this.stopping) return;
+    if (this.stopping || !this.worker?.isRunning()) return;
+    const redis = await queue.getBackend().client;
+    await redis.set(heartbeatKey(queue.opts.prefix), String(Date.now()), { EX: 15 });
+    if (!ids.length) return;
     await queue.addBulk(ids.map(deliveryId => ({
       name: 'deliver', data: { deliveryId }, opts: { jobId: deliveryId },
     })));

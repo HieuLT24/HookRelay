@@ -9,7 +9,10 @@ import { DeliveriesModule } from './modules/deliveries/deliveries.module';
 import { SigningModule } from './modules/signing/signing.module';
 import { validateEnvironment } from './config/environment';
 
+import { HealthController } from './modules/health/health.controller';
+
 @Module({
+  controllers: [HealthController],
   imports: [
     ConfigModule.forRoot({ isGlobal: true, validate: validateEnvironment }),
     PrismaModule,
